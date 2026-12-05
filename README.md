@@ -16,14 +16,14 @@ SwiftUI, iOS 26 (Liquid Glass), backed by the Supabase project `bouba`.
   Swipe sideways to change days; swipe in from the left edge for your pets.
   One tap completes a task; a toast then offers a note.
   A task's sheet lets you say "I'll do it" so nobody doubles up, and shows its recent history.
-  Owners add, edit and delete tasks, including from the orange + beside the tab bar.
+  Owners add, edit and delete tasks, including from the orange + beside the tab bar. A task repeats daily, weekly or once, and can be marked time sensitive.
   Everyone's changes show up live.
 - **Pet profile**: about, must-not-eat, vet and medical, and the care team.
   Owners edit all of it, invite people by phone number (then text them), change roles and remove people; anyone can leave.
 - **Me**: your name and photo, your pets, invites, light or dark appearance, sign out, delete account.
 - **Debug panel**: swipe in from the right edge to switch between the new and old Activity header and turn the tab bar's + on or off.
 
-Not built yet, and hidden until the backend models them: history posts and check-ins, notifications, photos and quick answers on completions, sitter dates and permissions, home access, emergency contacts, scanning care notes, and task amounts, priorities and schedules (weekly or one-time tasks).
+Not built yet, and hidden until the backend models them: history posts and check-ins, notifications, photos and quick answers on completions, sitter dates and permissions, home access, emergency contacts, scanning care notes, and task amounts.
 
 ## Structure
 ```
@@ -52,5 +52,7 @@ The backend is the Supabase project `bouba` (the dev project).
 - **Writes**: the app cannot write tables. Every change is one function, called with `rpc()`: `create_pet`, `update_pet`, `delete_pet`, `invite`, `accept_invite`, `set_role`, `remove_member`, `create_task`, `update_task`, `delete_task`, `claim`, `release`, `complete`, `set_completion_note`, `undo_completion`, `update_profile` and `delete_account`. Each checks who is calling, keeps the rules the tables cannot (a pet always has a joined owner, completions are never for a future day), and fails with a short code such as `last_owner`.
 - **Photos**: a private `photos` bucket, with files at `pets/<pet id>/…` (owners write, the team reads) and `people/<person id>/…` (you write, people who can see you read).
 - **Live updates**: Realtime is on for `pets`, `pet_relations`, `care_tasks` and `task_occurrences`.
+
+`supabase/migrations/0003_task_schedule.sql` lets a task repeat daily, weekly (on one weekday) or once (on one day), and marks it time sensitive. Claims and completions are refused with `not_scheduled` on a day the task doesn't happen. Its new function parameters have defaults, so builds from before it keep working.
 
 To change it, add a migration and push it: `supabase link --project-ref qlubjvzgxsgffqrkqrns` once, then `supabase db push`.

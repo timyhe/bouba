@@ -4,22 +4,42 @@ import Testing
 
 @Suite("Derived values")
 struct RulesTests {
-    func task(_ title: String, at time: TimeOfDay, created: String, deleted: String? = nil) -> CareTask {
+    func task(_ title: String, at time: TimeOfDay, created: String, deleted: String? = nil,
+              repeats: Repeats = .daily, weekday: Int? = nil, onceOn: LocalDate? = nil) -> CareTask {
         CareTask(id: TaskID(), petID: PetID(), kind: .food, title: deleted == nil ? title : "",
                  instructions: "", dueTime: time, createdAt: instant(created),
-                 deletedAt: deleted.map(instant))
-    }
-
-    func pet(bornOn: LocalDate, timeZone: String = "America/New_York") -> Pet {
-        Pet(id: PetID(), name: "Felix", species: .cat, breed: "", bornOn: bornOn, size: .small,
-            timeZone: timeZone, photoPath: nil, mustNotEat: [], medical: "", notes: [],
-            vetClinic: "", vetPhone: "", vetAddress: "", createdAt: instant("2026-01-01T00:00:00Z"))
+                 deletedAt: deleted.map(instant), repeats: repeats, weekday: weekday, onceOn: onceOn)
     }
 
     @Test func isoWeekdayStartsOnMonday() {
         #expect(date(2026, 11, 30).isoWeekday == 1)   // a Monday
         #expect(date(2026, 12, 5).isoWeekday == 6)
         #expect(date(2026, 12, 6).isoWeekday == 7)
+    }
+
+    @Test func weeklyTaskIsInTheRoutineOnItsWeekdayOnly() {
+        let bath = task("Bath", at: t(10), created: "2026-11-01T12:00:00Z", repeats: .weekly, weekday: 3)
+        #expect(bath.isInRoutine(on: date(2026, 12, 2), in: newYork))    // Wednesday
+        #expect(!bath.isInRoutine(on: date(2026, 12, 3), in: newYork))
+        #expect(bath.isInRoutine(on: date(2026, 12, 9), in: newYork))
+    }
+
+    @Test func oneTimeTaskIsInTheRoutineOnItsDayOnly() {
+        let vet = task("Vet", at: t(15), created: "2026-11-01T12:00:00Z", repeats: .once, onceOn: date(2026, 12, 10))
+        #expect(vet.isInRoutine(on: date(2026, 12, 10), in: newYork))
+        #expect(!vet.isInRoutine(on: date(2026, 12, 9), in: newYork))
+        #expect(!vet.isInRoutine(on: date(2026, 12, 11), in: newYork))
+    }
+
+    @Test func unknownScheduleShowsEveryDay() {
+        let future = task("New", at: t(9), created: "2026-11-01T12:00:00Z", repeats: .unknown)
+        #expect(future.isInRoutine(on: date(2026, 12, 3), in: newYork))
+    }
+
+    func pet(bornOn: LocalDate, timeZone: String = "America/New_York") -> Pet {
+        Pet(id: PetID(), name: "Felix", species: .cat, breed: "", bornOn: bornOn, size: .small,
+            timeZone: timeZone, photoPath: nil, mustNotEat: [], medical: "", notes: [],
+            vetClinic: "", vetPhone: "", vetAddress: "", createdAt: instant("2026-01-01T00:00:00Z"))
     }
 
     @Test func taskIsInTheRoutineFromItsCreationDayInThePetsZone() {

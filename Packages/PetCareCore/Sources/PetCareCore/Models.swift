@@ -97,12 +97,17 @@ public struct CareTask: Codable, Hashable, Sendable, Identifiable {
     public var kind: TaskKind
     public var title: String
     public var instructions: String
-    public var dueTime: TimeOfDay    // once a day, in the pet's time zone
+    public var dueTime: TimeOfDay    // on each day it happens, in the pet's time zone
     public var createdAt: Date
     public var deletedAt: Date?
+    public var timeSensitive: Bool   // has to happen at its due time
+    public var repeats: Repeats
+    public var weekday: Int?         // weekly: ISO day, 1 = Monday
+    public var onceOn: LocalDate?    // once: the day, in the pet's time zone
 
     public init(id: TaskID, petID: PetID, kind: TaskKind, title: String, instructions: String,
-                dueTime: TimeOfDay, createdAt: Date, deletedAt: Date?) {
+                dueTime: TimeOfDay, createdAt: Date, deletedAt: Date?, timeSensitive: Bool = false,
+                repeats: Repeats = .daily, weekday: Int? = nil, onceOn: LocalDate? = nil) {
         self.id = id
         self.petID = petID
         self.kind = kind
@@ -111,6 +116,10 @@ public struct CareTask: Codable, Hashable, Sendable, Identifiable {
         self.dueTime = dueTime
         self.createdAt = createdAt
         self.deletedAt = deletedAt
+        self.timeSensitive = timeSensitive
+        self.repeats = repeats
+        self.weekday = weekday
+        self.onceOn = onceOn
     }
 }
 
@@ -175,6 +184,11 @@ public enum Role: String, DatabaseEnum, CaseIterable {
 
 public enum TaskKind: String, DatabaseEnum, CaseIterable {
     case unknown, food, water, medication, bathroom, walk, play, litter, treat, grooming, custom
+}
+
+/// How often a task happens: every day, one day a week (`weekday`), or once (`onceOn`).
+public enum Repeats: String, DatabaseEnum, CaseIterable {
+    case unknown, daily, weekly, once
 }
 
 // MARK: - JSON

@@ -411,7 +411,9 @@ struct CreatePetFlow: View {
             vetClinic: vetName.trimmingCharacters(in: .whitespaces), vetPhone: vetPhone.trimmingCharacters(in: .whitespaces),
             vetAddress: "", createdAt: Date())
         let id = try await store.createPet(pet, routine: suggestions.map {
-            Backend.NewTask(kind: $0.kind, title: $0.title, instructions: "", dueTime: $0.time)
+            // Medication usually has to be on time, so it starts time sensitive.
+            Backend.NewTask(kind: $0.kind, title: $0.title, instructions: "", dueTime: $0.time,
+                            timeSensitive: $0.kind == .medication)
         }, photo: photo)
         createdPetID = id
         MockPetColors.picked[id] = avatarColor

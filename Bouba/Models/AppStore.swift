@@ -59,9 +59,6 @@ final class AppStore {
     var mockCompletionDetails: [OccurrenceID: MockCompletionDetail] = [:]
     /// MOCK DATA: tasks' amounts ("1 cup"), on this phone only.
     var mockTaskAmounts: [TaskID: String] = [:]
-    /// MOCK DATA: how often tasks repeat and whether they're time sensitive, on this phone only.
-    /// A task with none is daily and not time sensitive, as Supabase stores every task.
-    var mockTaskSchedules: [TaskID: MockTaskSchedule] = [:]
     /// MOCK DATA: each pet's emergency contacts, on this phone only. The creator is added first.
     var mockContacts: [PetID: [MockContact]] = [:]
     /// MOCK DATA: what an owner asks of each sitter, by pet and the sitter's number, on this phone only.
@@ -243,13 +240,6 @@ final class AppStore {
     /// The pet's routine on a day, by due time.
     func routine(of pet: Pet, on day: LocalDate) -> [CareTask] {
         tasks.filter { $0.petID == pet.id }.routine(on: day, in: pet.zone)
-            .filter { schedule(of: $0.id).isScheduled(on: day) }
-    }
-
-    /// MOCK DATA: the task's schedule, kept on this phone only. Daily and not time sensitive unless
-    /// the Task schedules switch is on and one was set.
-    func schedule(of task: TaskID) -> MockTaskSchedule {
-        HiddenFeature.taskSchedule ? mockTaskSchedules[task] ?? MockTaskSchedule() : MockTaskSchedule()
     }
 
     func task(_ id: TaskID) -> CareTask? { tasks.first { $0.id == id } }
@@ -520,7 +510,9 @@ final class AppStore {
         let added = await write {
             tasks.append(CareTask(id: TaskID(), petID: pet, kind: task.kind, title: task.title,
                                   instructions: task.instructions, dueTime: task.dueTime,
-                                  createdAt: Date(), deletedAt: nil))
+                                  createdAt: Date(), deletedAt: nil, timeSensitive: task.timeSensitive,
+                                  repeats: task.repeats, weekday: task.repeats == .weekly ? task.weekday : nil,
+                                  onceOn: task.repeats == .once ? task.onceOn : nil))
         } _: {
             try await self.backend.createTask(on: pet, task)
         }
@@ -535,6 +527,10 @@ final class AppStore {
                 tasks[i].title = task.title
                 tasks[i].instructions = task.instructions
                 tasks[i].dueTime = task.dueTime
+                tasks[i].timeSensitive = task.timeSensitive
+                tasks[i].repeats = task.repeats
+                tasks[i].weekday = task.repeats == .weekly ? task.weekday : nil
+                tasks[i].onceOn = task.repeats == .once ? task.onceOn : nil
             }
         } _: {
             try await self.backend.updateTask(id, task)

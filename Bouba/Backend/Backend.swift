@@ -122,14 +122,26 @@ final class Backend: Sendable {
         var title: String
         var instructions: String
         var dueTime: TimeOfDay
+        var timeSensitive = false
+        var repeats: Repeats = .daily
+        /// Weekly only: ISO day, 1 = Monday.
+        var weekday: Int? = nil
+        /// Once only: the day, in the pet's time zone.
+        var onceOn: LocalDate? = nil
+
+        /// The fields as the database functions take them; the schedule fields that don't apply are null.
+        fileprivate var params: [String: AnyJSON] {
+            ["kind": .string(kind.rawValue), "title": .string(title), "instructions": .string(instructions),
+             "due_time": .string(dueTime.description), "time_sensitive": .bool(timeSensitive),
+             "repeats": .string(repeats.rawValue),
+             "weekday": repeats == .weekly ? weekday.map { .integer($0) } ?? .null : .null,
+             "once_on": repeats == .once ? .orNull(onceOn?.description) : .null]
+        }
     }
 
     func createPet(_ pet: Pet, routine: [NewTask]) async throws -> PetID {
         var params = Self.petFields(pet)
-        params["routine"] = .array(routine.map { task in
-            .object(["kind": .string(task.kind.rawValue), "title": .string(task.title),
-                     "instructions": .string(task.instructions), "due_time": .string(task.dueTime.description)])
-        })
+        params["routine"] = .array(routine.map { .object($0.params) })
         let id: UUID = try await callReturning("create_pet", params)
         return PetID(id)
     }
@@ -185,15 +197,11 @@ final class Backend: Sendable {
     // MARK: Writes: routine
 
     func createTask(on pet: PetID, _ task: NewTask) async throws {
-        try await call("create_task", ["pet_id": .string(pet.description), "kind": .string(task.kind.rawValue),
-                                       "title": .string(task.title), "instructions": .string(task.instructions),
-                                       "due_time": .string(task.dueTime.description)])
+        try await call("create_task", task.params.merging(["pet_id": .string(pet.description)]) { $1 })
     }
 
     func updateTask(_ id: TaskID, _ task: NewTask) async throws {
-        try await call("update_task", ["task_id": .string(id.description), "kind": .string(task.kind.rawValue),
-                                       "title": .string(task.title), "instructions": .string(task.instructions),
-                                       "due_time": .string(task.dueTime.description)])
+        try await call("update_task", task.params.merging(["task_id": .string(id.description)]) { $1 })
     }
 
     func deleteTask(_ id: TaskID) async throws {
@@ -341,6 +349,8 @@ struct BackendError: LocalizedError, Equatable {
         case "task_not_found", "task_deleted": "That task was removed from the routine."
         case "before_task_created": "That task wasn't in the routine yet on that day."
         case "future_day": "Tasks can't be completed ahead of time."
+        case "not_scheduled": "That task isn't on the routine that day."
+        case "invalid_repeats", "invalid_weekday", "invalid_once_on": "Pick when the task repeats."
         case "already_completed": "Someone already completed that."
         case "already_claimed": "Someone else is already on it."
         case "not_claimed": "Nobody is on that task anymore."

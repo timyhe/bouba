@@ -39,13 +39,15 @@ let relationRow = #"""
 let taskRow = #"""
 {"id":"9c2b8a7d-6e5f-4a3b-8c1d-0e9f8a7b6c01","pet_id":"5e1a7b2c-3d4e-4f60-9a1b-2c3d4e5f6a01",
  "kind":"food","title":"Breakfast","instructions":"Half a can","due_time":"08:15:00",
- "created_at":"2026-11-30T17:03:12.345678+00:00","deleted_at":null}
+ "created_at":"2026-11-30T17:03:12.345678+00:00","deleted_at":null,
+ "time_sensitive":true,"repeats":"weekly","weekday":3,"once_on":null}
 """#
 
 let deletedTaskRow = #"""
 {"id":"9c2b8a7d-6e5f-4a3b-8c1d-0e9f8a7b6c02","pet_id":"5e1a7b2c-3d4e-4f60-9a1b-2c3d4e5f6a01",
  "kind":"walk","title":"","instructions":"","due_time":"18:00:00",
- "created_at":"2026-11-01T12:00:00+00:00","deleted_at":"2026-11-29T21:15:42.123456+00:00"}
+ "created_at":"2026-11-01T12:00:00+00:00","deleted_at":"2026-11-29T21:15:42.123456+00:00",
+ "time_sensitive":false,"repeats":"once","weekday":null,"once_on":"2026-12-24"}
 """#
 
 let occurrenceRow = #"""
@@ -62,7 +64,11 @@ func timestamp(_ text: String) throws -> Date {
 func migrationSQL() throws -> String {
     var root = URL(filePath: #filePath)
     for _ in 0..<5 { root.deleteLastPathComponent() }
-    return try String(contentsOf: root.appending(path: "supabase/migrations/0001_data_model.sql"), encoding: .utf8)
+    let folder = root.appending(path: "supabase/migrations")
+    let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "sql" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    return try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
 }
 
 /// The values a `check (column in (...))` constraint allows.
@@ -77,11 +83,23 @@ func sqlColumns(of table: String) throws -> [String] {
     let sql = try migrationSQL()
     let start = try #require(sql.range(of: "create table \(table) (\n"))
     let end = try #require(sql[start.upperBound...].range(of: "\n);"))
-    return sql[start.upperBound..<end.lowerBound]
+    let created = sql[start.upperBound..<end.lowerBound]
         .split(separator: "\n")
         .map { $0.trimmingCharacters(in: .whitespaces) }
         .filter { line in !["check", "primary key", "--", "("].contains { line.hasPrefix($0) } }
         .map { String($0.prefix { !$0.isWhitespace }) }
+    // Columns later migrations add, as `alter table <table>` then `add column <name> …` lines.
+    var added: [String] = []
+    var rest = sql[end.upperBound...]
+    while let alter = rest.range(of: "alter table \(table)\n") {
+        let statement = rest[alter.upperBound...].prefix { $0 != ";" }
+        added += statement.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("add column ") }
+            .map { String($0.dropFirst("add column ".count).prefix { !$0.isWhitespace }) }
+        rest = rest[alter.upperBound...]
+    }
+    return created + added
 }
 
 func jsonKeys(_ json: String) throws -> Set<String> {
@@ -151,13 +169,15 @@ struct ModelCodingTests {
         let row = try checkRow(taskRow, table: "care_tasks", as: CareTask.self)
         #expect(row == CareTask(id: breakfastID, petID: felixID, kind: .food, title: "Breakfast",
                                 instructions: "Half a can", dueTime: t(8, 15),
-                                createdAt: try timestamp("2026-11-30T17:03:12.345678+00:00"), deletedAt: nil))
+                                createdAt: try timestamp("2026-11-30T17:03:12.345678+00:00"), deletedAt: nil,
+                                timeSensitive: true, repeats: .weekly, weekday: 3, onceOn: nil))
     }
 
     @Test func deletedCareTask() throws {
         let row = try checkRow(deletedTaskRow, table: "care_tasks", as: CareTask.self)
         #expect(row.title == "")
         #expect(row.isDeleted)
+        #expect(row.onceOn == date(2026, 12, 24))
     }
 
     @Test func taskOccurrence() throws {
@@ -210,5 +230,6 @@ struct EnumTests {
         #expect(try sqlValues(of: "size") == PetSize.allCases.dropFirst().map(\.rawValue))
         #expect(try sqlValues(of: "role") == Role.allCases.dropFirst().map(\.rawValue))
         #expect(try sqlValues(of: "kind") == TaskKind.allCases.dropFirst().map(\.rawValue))
+        #expect(try sqlValues(of: "repeats") == Repeats.allCases.dropFirst().map(\.rawValue))
     }
 }

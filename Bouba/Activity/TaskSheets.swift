@@ -169,13 +169,11 @@ private struct TaskDetailBody: View {
             HStack(spacing: 12) {
                 IconTile(kind: task.kind, size: 50)
                 VStack(alignment: .leading, spacing: 2) {
-                    // MOCK DATA: the schedule is only kept on this phone (AppStore.mockTaskSchedules).
-                    let schedule = store.schedule(of: task.id)
-                    Text(schedule.string(at: task.timeString))
+                    Text(task.scheduleString)
                         .font(.bouba(.body, .semibold))
                     HStack(spacing: 6) {
                         // In orange, with its own icon, only when it has to happen on time. Leads the line.
-                        if schedule.timeSensitive {
+                        if task.timeSensitive {
                             HStack(spacing: 4) {
                                 Image("clock-alert")
                                 Text("Time sensitive")
@@ -393,13 +391,12 @@ struct TaskEditorSheet: View {
     @State private var time: Date
     @State private var photos: [Photo] = []
     @State private var loaded = false
-    /// MOCK DATA: the schedule and "Time sensitive", saved to AppStore.mockTaskSchedules on this phone only.
-    @State private var timeSensitive = false
-    @State private var repeats: Repeats = .daily
+    @State private var timeSensitive: Bool
+    @State private var repeats: Repeats
     /// Weekly: ISO day, 1 = Monday. Kept while another choice is picked, so switching back restores it.
-    @State private var weekday = LocalDate(Date(), in: .current).isoWeekday
+    @State private var weekday: Int
     /// One time: the day, in the pet's time zone.
-    @State private var onceOn = LocalDate(Date(), in: .current)
+    @State private var onceOn: LocalDate
     /// MOCK DATA: the amount ("1 cup"), saved to AppStore.mockTaskAmounts on this phone only.
     @State private var amount = ""
     @State private var confirmDelete = false
@@ -413,6 +410,11 @@ struct TaskEditorSheet: View {
         _title = State(initialValue: task?.title ?? TaskKind.food.defaultTitle)
         _instructions = State(initialValue: task?.instructions ?? "")
         _time = State(initialValue: (task?.dueTime ?? TimeOfDay(hour: 9, minute: 0)).date)
+        _timeSensitive = State(initialValue: task?.timeSensitive ?? false)
+        let today = LocalDate(Date(), in: .current)
+        _repeats = State(initialValue: task.map { $0.repeats == .unknown ? .daily : $0.repeats } ?? .daily)
+        _weekday = State(initialValue: task?.weekday ?? today.isoWeekday)
+        _onceOn = State(initialValue: task?.onceOn ?? today)
     }
 
     private var isNew: Bool { taskID == nil }
@@ -439,36 +441,29 @@ struct TaskEditorSheet: View {
                 }
 
                 FormCard("Time") {
-                    // MOCK DATA: the schedule and Time sensitive are kept on this phone only
-                    // (AppStore.mockTaskSchedules).
-                    if HiddenFeature.taskSchedule {
-                        MenuRow("Repeats", selection: $repeats) {
-                            ForEach(Repeats.choices, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        switch repeats {
-                        case .weekly:
-                            FormDivider()
-                            weekdayRow
-                        case .once:
-                            FormDivider()
-                            DatePicker("On", selection: onceDate, in: earliestOnceDate..., displayedComponents: .date)
-                                .formRow()
-                        case .daily:
-                            EmptyView()
-                        }
-                        FormDivider()
+                    MenuRow("Repeats", selection: $repeats) {
+                        ForEach(Repeats.choices, id: \.self) { Text($0.label).tag($0) }
                     }
-                    DatePicker(HiddenFeature.taskSchedule ? "Complete at" : "Daily at", selection: $time,
-                               displayedComponents: .hourAndMinute)
-                        .formRow()
-                    if HiddenFeature.taskSchedule {
+                    switch repeats {
+                    case .weekly:
                         FormDivider()
-                        Toggle(isOn: $timeSensitive) {
-                            Label("Time sensitive", image: "clock-alert")
-                        }
-                        .tint(Color.toggleTint)
-                        .formRow()
+                        weekdayRow
+                    case .once:
+                        FormDivider()
+                        DatePicker("On", selection: onceDate, in: earliestOnceDate..., displayedComponents: .date)
+                            .formRow()
+                    case .daily, .unknown:
+                        EmptyView()
                     }
+                    FormDivider()
+                    DatePicker("Complete at", selection: $time, displayedComponents: .hourAndMinute)
+                        .formRow()
+                    FormDivider()
+                    Toggle(isOn: $timeSensitive) {
+                        Label("Time sensitive", image: "clock-alert")
+                    }
+                    .tint(Color.toggleTint)
+                    .formRow()
                 }
 
                 FormGroup("") {
@@ -532,12 +527,6 @@ struct TaskEditorSheet: View {
                 guard !loaded, let taskID else { return }
                 photos = store.mockTaskPhotos[taskID] ?? []
                 amount = store.mockTaskAmounts[taskID] ?? ""
-                if let schedule = store.mockTaskSchedules[taskID] {
-                    timeSensitive = schedule.timeSensitive
-                    repeats = schedule.repeats
-                    if let day = schedule.weekday { weekday = day }
-                    if let day = schedule.onceOn { onceOn = day }
-                }
                 loaded = true
             }
             .navigationTitle(isNew ? "New task" : "Edit task")
@@ -634,14 +623,9 @@ struct TaskEditorSheet: View {
     private func save() {
         let task = Backend.NewTask(kind: kind, title: trimmedTitle,
                                    instructions: instructions.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   dueTime: TimeOfDay(time))
-        // MOCK DATA: kept on this phone; a task with the default schedule keeps none.
-        let schedule = MockTaskSchedule(timeSensitive: timeSensitive, repeats: repeats,
-                                        weekday: repeats == .weekly ? weekday : nil,
-                                        onceOn: repeats == .once ? onceOn : nil)
-        let savedSchedule = HiddenFeature.taskSchedule && schedule != MockTaskSchedule() ? schedule : nil
+                                   dueTime: TimeOfDay(time), timeSensitive: timeSensitive, repeats: repeats,
+                                   weekday: weekday, onceOn: onceOn)
         if let taskID {
-            if HiddenFeature.taskSchedule { store.mockTaskSchedules[taskID] = savedSchedule }
             if HiddenFeature.taskPhotos { store.mockTaskPhotos[taskID] = photos.isEmpty ? nil : photos }
             if HiddenFeature.taskAmount {
                 let amount = amount.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -651,9 +635,9 @@ struct TaskEditorSheet: View {
         } else {
             let photos = HiddenFeature.taskPhotos ? photos : []
             Task {
-                guard let id = await store.addTask(to: petID, task) else { return }
-                if !photos.isEmpty { store.mockTaskPhotos[id] = photos }
-                if let savedSchedule { store.mockTaskSchedules[id] = savedSchedule }
+                if let id = await store.addTask(to: petID, task), !photos.isEmpty {
+                    store.mockTaskPhotos[id] = photos
+                }
             }
         }
         dismiss()

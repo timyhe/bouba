@@ -184,9 +184,6 @@ enum HiddenFeature {
     static var taskPhotos: Bool { isOn(.taskPhotos) }
     /// A task's amount ("1 cup"). Needs a column on `care_tasks`.
     static var taskAmount: Bool { isOn(.taskAmount) }
-    /// How often a task repeats (daily, one weekday, or once) and whether it's time sensitive.
-    /// Needs `time_sensitive`, `repeats`, `weekday` and `once_on` on `care_tasks`.
-    static var taskSchedule: Bool { isOn(.taskSchedule) }
     /// Emergency contacts besides the owners (a neighbor, a backup sitter), added from the pet's edit
     /// sheet and shown with call and text buttons on Emergency info. Needs a contacts table.
     static var emergencyContacts: Bool { isOn(.emergencyContacts) }
@@ -221,7 +218,6 @@ enum HiddenFeature {
         case vetPermission
         case taskPhotos
         case taskAmount
-        case taskSchedule
         case emergencyContacts
         case completionDetails
         case sitterStays
@@ -239,7 +235,6 @@ enum HiddenFeature {
             case .vetPermission: return "Vet permission"
             case .taskPhotos: return "Task photos"
             case .taskAmount: return "Task amount"
-            case .taskSchedule: return "Task schedules"
             case .emergencyContacts: return "Emergency contacts"
             case .completionDetails: return "Completion details"
             case .sitterStays: return "Sitter dates"
@@ -257,7 +252,6 @@ enum HiddenFeature {
             case .vetPermission: return "\"If [pet] seems unwell, a caretaker can…\""
             case .taskPhotos: return "Reference photos on tasks, with a full-screen viewer."
             case .taskAmount: return "An amount (\"1 cup\") on saved tasks."
-            case .taskSchedule: return "Daily, weekly or one-time tasks, and \"Time sensitive\"."
             case .emergencyContacts: return "Contacts besides the owners, from the pet's edit sheet."
             case .completionDetails: return "A quick answer and photo when completing a task."
             case .sitterStays: return "When inviting a sitter, and bands on the month calendar."
@@ -551,42 +545,6 @@ struct MockCompletionDetailView: View {
                 }
             }
             .photoLightbox($lightbox)
-        }
-    }
-}
-
-// MARK: Task schedules
-
-/// How often a task happens: every day, one day a week, or once.
-enum Repeats: String, CaseIterable {
-    case daily, weekly, once
-}
-
-/// MOCK DATA: how often a task repeats and whether it has to happen on time. Kept in
-/// `AppStore.mockTaskSchedules`; a task without one is daily and not time sensitive.
-struct MockTaskSchedule: Equatable {
-    var timeSensitive = false
-    var repeats: Repeats = .daily
-    /// Weekly only: ISO day, 1 = Monday.
-    var weekday: Int? = nil
-    /// Once only: the day, in the pet's time zone.
-    var onceOn: LocalDate? = nil
-
-    /// Whether the schedule falls on `day`.
-    func isScheduled(on day: LocalDate) -> Bool {
-        switch repeats {
-        case .daily: true
-        case .weekly: day.isoWeekday == weekday
-        case .once: day == onceOn
-        }
-    }
-
-    /// When it happens, as a heading: "Daily at 8:15 AM", "Every Wednesday at 8:15 AM", "Dec 10 at 8:15 AM".
-    func string(at time: String) -> String {
-        switch repeats {
-        case .daily: "Daily at \(time)"
-        case .weekly: "Every \(weekday.map(Repeats.weekdayName) ?? "week") at \(time)"
-        case .once: "\(onceOn.map { $0.date.relativeDay } ?? "Once") at \(time)"
         }
     }
 }

@@ -26,10 +26,20 @@ extension Pet {
 extension CareTask {
     public var isDeleted: Bool { deletedAt != nil }
 
-    /// A task is in the routine on `day` when it is not deleted and was created on or before
-    /// that day in the pet's zone.
+    /// A task is in the routine on `day` when it is not deleted, was created on or before that
+    /// day in the pet's zone, and its schedule falls on that day.
     public func isInRoutine(on day: LocalDate, in zone: TimeZone) -> Bool {
-        !isDeleted && LocalDate(createdAt, in: zone) <= day
+        !isDeleted && LocalDate(createdAt, in: zone) <= day && isScheduled(on: day)
+    }
+
+    /// Whether the task's schedule alone falls on `day`. A schedule from a newer build counts as
+    /// every day, so its task still shows.
+    public func isScheduled(on day: LocalDate) -> Bool {
+        switch repeats {
+        case .daily, .unknown: true
+        case .weekly: day.isoWeekday == weekday
+        case .once: day == onceOn
+        }
     }
 
     /// The instant the task is due on `day` in the pet's zone.
